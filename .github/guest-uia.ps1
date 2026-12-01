@@ -15,7 +15,7 @@ function Invoke-Button($Root, [string]$Name) {
   if (-not $button -or -not $button.Current.IsEnabled -or $button.Current.IsOffscreen) {
     throw "Expected visible enabled button: $Name"
   }
-  $point = [Windows.Point]::new()
+  $point = [Windows.Point]::new(0, 0)
   if (-not $button.TryGetClickablePoint([ref]$point)) { throw "Button has no clickable point: $Name" }
   $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
@@ -43,7 +43,7 @@ if ($ReleaseTag -eq 'artcraft-v0.42.1') {
   $null = Wait-For { Find-ByName $root 'Create your account' } 'the baseline sign-up heading'
   $settings = Find-ByName $root 'Settings'
   if ($settings -and $settings.Current.IsEnabled -and -not $settings.Current.IsOffscreen) {
-    $point = [Windows.Point]::new()
+    $point = [Windows.Point]::new(0, 0)
     if ($settings.TryGetClickablePoint([ref]$point)) { throw 'Baseline Settings remained clickable.' }
   }
   Write-Output 'Reproduced the baseline sign-up gate blocking Settings in the real Windows app.'
