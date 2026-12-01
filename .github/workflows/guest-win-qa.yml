@@ -77,6 +77,8 @@ jobs:
             "WebView2 profile created: $(Test-Path $env:WEBVIEW2_USER_DATA_FOLDER)"
             "Native profile created: $(Test-Path $nativeData)"
             foreach ($file in @($stdout,$stderr)) {
-              Get-Content $file -Tail 12
+              Get-Content $file -Tail 12 | Where-Object {
+                $_ -match 'get_app_info_command called|Loading config|Initializing backend runtime|Sizing and positioning window|panicked at|Error creating'
+              }
             }
           }

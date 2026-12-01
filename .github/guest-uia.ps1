@@ -65,4 +65,4 @@ $key = Find-ByName $root 'OpenAI API key'
 if (-not $key -or -not $key.Current.IsEnabled -or -not $key.Current.IsPassword) {
   throw 'Expected an enabled password field in the OpenAI API pane.'
 }
-Write-Output 'Passed: guest startup, Settings → OpenAI API, and native no-key status in the real Windows app.'
+Write-Output 'Passed: guest startup, Settings to OpenAI API, and native no-key status in the real Windows app.'
