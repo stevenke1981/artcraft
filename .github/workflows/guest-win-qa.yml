@@ -6,7 +6,25 @@ on:
 permissions:
   contents: read
 jobs:
+  attach:
+    if: github.repository == 'stevenke1981/artcraft'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Attach the verified patch and source diff to the draft
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '118ff0f8a93f4ef3c4e68990d87bf1fe5eb109a9b04064f0c41c9222b7a6727b  ArtCraft-0.42.1-to-0.42.2-windows-x64-patch.zip' | sha256sum -c
+          echo 'b14f40391eabbacff52923e5fddc7bceac76fcca4c2d8fdba2671f3c0d54b325  ArtCraft-0.42.1-to-0.42.2-source.patch' | sha256sum -c
+          gh release upload artcraft-v0.42.2 --repo "$GITHUB_REPOSITORY" *.zip *.patch
   guest:
+    needs: attach
     if: github.repository == 'stevenke1981/artcraft'
     runs-on: windows-2025
     timeout-minutes: 10

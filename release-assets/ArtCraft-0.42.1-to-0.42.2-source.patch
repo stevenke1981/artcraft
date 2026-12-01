@@ -1,0 +1,943 @@
+From 34d170e458c591355f43fa1eb0e078092b178d2b Mon Sep 17 00:00:00 2001
+From: Mulin <mulinbro@proton.me>
+Date: Tue, 1 Dec 2026 13:29:29 +0800
+Subject: [PATCH] Open the desktop workspace without requiring an ArtCraft
+ account
+
+---
+ crates/desktop/artcraft/src/version.rs        |   2 +-
+ crates/desktop/artcraft/tauri-mac.conf.json   |   2 +-
+ crates/desktop/artcraft/tauri.conf.json       |   2 +-
+ .../src/components/signaled/TopBar/TopBar.tsx |  14 +-
+ .../apps/artcraft/app/src/models/Users.ts     |  51 +--
+ .../apps/artcraft/app/src/pages/MainApp.tsx   |  42 +--
+ .../login-modal/src/lib/login-modal.spec.tsx  |  35 +-
+ .../login-modal/src/lib/login-modal.tsx       | 299 +++++++++++-------
+ .../login-modal/src/lib/useLoginModalStore.ts |  10 +-
+ .../AccountSettings/AccountSettingsPane.tsx   |   3 +
+ .../ArtcraftAccountBlock.spec.tsx             |  73 +++++
+ .../AccountSettings/ArtcraftAccountBlock.tsx  |  48 +--
+ .../settings-modal/src/lib/settings-modal.tsx |   1 +
+ 13 files changed, 349 insertions(+), 233 deletions(-)
+ create mode 100644 frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/ArtcraftAccountBlock.spec.tsx
+
+diff --git a/crates/desktop/artcraft/src/version.rs b/crates/desktop/artcraft/src/version.rs
+index b959a2445c7d9da834d218d22bc44b5ffa5c200f..1768a0c00b09d6ee63a983063888dcada4af8bd7 100644
+--- a/crates/desktop/artcraft/src/version.rs
++++ b/crates/desktop/artcraft/src/version.rs
+@@ -1,4 +1,4 @@
+ 
+ /// The version of the ArtCraft desktop app reported in the UI and via Analytics.
+ /// This should match the CI builds.
+-pub const ARTCRAFT_VERSION: &str = "0.42.1";
++pub const ARTCRAFT_VERSION: &str = "0.42.2";
+diff --git a/crates/desktop/artcraft/tauri-mac.conf.json b/crates/desktop/artcraft/tauri-mac.conf.json
+index 784ce373f50f3754fd9f797bf528f47027310143..d5460d8683671d3e7bbf679edcd3406eb1349f49 100644
+--- a/crates/desktop/artcraft/tauri-mac.conf.json
++++ b/crates/desktop/artcraft/tauri-mac.conf.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://schema.tauri.app/config/2.0.0-rc",
+   "productName": "ArtCraft",
+-  "version": "0.42.1",
++  "version": "0.42.2",
+   "identifier": "ai.artcraft.app",
+   "build": {
+     "frontendDist": "../../../frontend/apps/artcraft/dist",
+diff --git a/crates/desktop/artcraft/tauri.conf.json b/crates/desktop/artcraft/tauri.conf.json
+index 4b2497f930aaa06ee5a0cb9d1f557156ba1594ac..f1aa519037ce32a40805a8cfd38389e5b3627895 100644
+--- a/crates/desktop/artcraft/tauri.conf.json
++++ b/crates/desktop/artcraft/tauri.conf.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://schema.tauri.app/config/2.0.0-rc",
+   "productName": "ArtCraft",
+-  "version": "0.42.1",
++  "version": "0.42.2",
+   "identifier": "ai.artcraft.app",
+   "build": {
+     "frontendDist": "../../../frontend/apps/artcraft/dist",
+diff --git a/frontend/apps/artcraft/app/src/components/signaled/TopBar/TopBar.tsx b/frontend/apps/artcraft/app/src/components/signaled/TopBar/TopBar.tsx
+index 27fa7b5ac487865e1793803cffb0faf127cdd93a..45959fdec4898c241a4543961d3dec153b5db600 100644
+--- a/frontend/apps/artcraft/app/src/components/signaled/TopBar/TopBar.tsx
++++ b/frontend/apps/artcraft/app/src/components/signaled/TopBar/TopBar.tsx
+@@ -179,7 +179,7 @@ const CreditsCoinWithStatus = ({
+   );
+ };
+ 
+-export const TopBar = ({ pageName }: Props) => {
++export const TopBar = ({ pageName, loginSignUpPressed }: Props) => {
+   useSignals();
+ 
+   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+@@ -651,9 +651,15 @@ export const TopBar = ({ pageName }: Props) => {
+               </Tooltip>
+             </div>
+ 
+-            <div className="no-drag">
+-              {/* TODO(bt,2025-09-12): This was the old auth buttons that didn't work. We need to remove this and clean up the DOM. */}
+-            </div>
++            {authStatus !== AUTH_STATUS.LOGGED_IN && (
++              <Button
++                variant="secondary"
++                className="no-drag h-8 whitespace-nowrap px-3"
++                onClick={loginSignUpPressed}
++              >
++                Sign in
++              </Button>
++            )}
+ 
+             {/* Only Windows hides the native title bar (`decorations(false)` in setup_main_window.rs);
+                 macOS overlays its traffic lights and Linux keeps the window manager's own buttons. */}
+diff --git a/frontend/apps/artcraft/app/src/models/Users.ts b/frontend/apps/artcraft/app/src/models/Users.ts
+index fc0caf6f174b9efce7d68228cc1327a08a136fe7..2dcde8a910c4edc5a52b2bfa3d1b7f83ee15baa9 100644
+--- a/frontend/apps/artcraft/app/src/models/Users.ts
++++ b/frontend/apps/artcraft/app/src/models/Users.ts
+@@ -1,50 +1 @@
+-import { USER_FEATURE_FLAGS } from "~/enums";
+-
+-export interface CoreInfo {
+-  default_avatar: {
+-    color_index: number;
+-    image_index: number;
+-  };
+-  display_name: string;
+-  gravatar_hash: string;
+-  user_token: string;
+-  username: string;
+-}
+-
+-export interface UserInfo {
+-  user_token: string;
+-  username: string;
+-  display_name: string;
+-  email_gravatar_hash: string;
+-
+-  core_info: CoreInfo;
+-
+-  // Rollout feature flags
+-  can_access_studio: boolean;
+-  maybe_feature_flags: USER_FEATURE_FLAGS[];
+-
+-  // Usage
+-  can_use_tts: boolean;
+-  can_use_w2l: boolean;
+-  can_delete_own_tts_results: boolean;
+-  can_delete_own_w2l_results: boolean;
+-  can_delete_own_account: boolean;
+-
+-  // Contribution
+-  can_upload_tts_models: boolean;
+-  can_upload_w2l_templates: boolean;
+-  can_delete_own_tts_models: boolean;
+-  can_delete_own_w2l_templates: boolean;
+-
+-  // Moderation
+-  can_approve_w2l_templates: boolean;
+-  can_edit_other_users_profiles: boolean;
+-  can_edit_other_users_tts_models: boolean;
+-  can_edit_other_users_w2l_templates: boolean;
+-  can_delete_other_users_tts_models: boolean;
+-  can_delete_other_users_tts_results: boolean;
+-  can_delete_other_users_w2l_templates: boolean;
+-  can_delete_other_users_w2l_results: boolean;
+-  can_ban_users: boolean;
+-  can_delete_users: boolean;
+-}
++export type { CoreInfo, UserInfo } from "@storyteller/api";
+diff --git a/frontend/apps/artcraft/app/src/pages/MainApp.tsx b/frontend/apps/artcraft/app/src/pages/MainApp.tsx
+index 175fefe5ee3770d0cd6d856be32b54d9c129142f..ce94552c7aa87458458e61653aceaa735cf9ad15 100644
+--- a/frontend/apps/artcraft/app/src/pages/MainApp.tsx
++++ b/frontend/apps/artcraft/app/src/pages/MainApp.tsx
+@@ -10,7 +10,7 @@
+ // siblings, never wrapped by EngineProvider, so they have no
+ // dependency on the 3D engine being present.
+ 
+-import { lazy, Suspense, useEffect } from "react";
++import { lazy, Suspense, useEffect, useCallback } from "react";
+ import { useSignals } from "@preact/signals-react/runtime";
+ 
+ import { TopBar } from "~/components";
+@@ -49,7 +49,6 @@ import { DomLevels, usePageSceneStore } from "@storyteller/ui-pagescene";
+ 
+ import { useActiveJobs } from "~/hooks/useActiveJobs";
+ import { useBackgroundLoadingMedia } from "~/hooks/useBackgroundLoadingMedia";
+-import { UsersApi } from "~/Classes/ApiManager";
+ import { authentication } from "~/signals";
+ import { AUTH_STATUS } from "~/enums";
+ import { useTabStore } from "./Stores/TabState";
+@@ -149,46 +148,33 @@ export const MainApp = ({ sceneToken }: Props) => {
+     toast.error("File deleted.");
+   });
+ 
+-  // Session probe (runs once per shell mount).
+-  useEffect(() => {
+-    const usersApi = new UsersApi();
+-    void usersApi.GetSession().then((result) => {
+-      console.log(
+-        `User Info | Username: ${result.data?.user?.username}, Token: ${result.data?.user?.user_token}`,
+-      );
+-    });
+-  }, []);
+-
+-  const { triggerRecheck } = useLoginModalStore();
+   const { isOpen: isCreditsOpen, closeModal: closeCreditsModal } =
+     useCreditsModalStore();
+   const disableHotkeyInput = usePageSceneStore((s) => s.disableHotkeyInput);
+   const enableHotkeyInput = usePageSceneStore((s) => s.enableHotkeyInput);
+ 
++  const handleLoginOpenChange = useCallback((isOpen: boolean) => {
++    if (isOpen) {
++      disableHotkeyInput(DomLevels.DIALOGUE);
++    } else {
++      enableHotkeyInput(DomLevels.DIALOGUE);
++    }
++  }, [disableHotkeyInput, enableHotkeyInput]);
++
+   const currentReminderModalProps = actionReminderProps.value;
+ 
+   return (
+     <div className="w-screen">
+       <TopBar
+-        loginSignUpPressed={() => {
+-          console.log("PRESSED");
+-          triggerRecheck();
+-        }}
++        loginSignUpPressed={useLoginModalStore.getState().openModal}
+         pageName="Edit Scene"
+       />
+       <LoginModal
+-        videoSrc2D="/resources/videos/artcraft-canvas-demo.mp4"
+-        videoSrc3D="/resources/videos/artcraft-3d-demo.mp4"
+-        onOpenChange={(isOpen: boolean) => {
+-          if (isOpen) {
+-            disableHotkeyInput(DomLevels.DIALOGUE);
+-          } else {
+-            enableHotkeyInput(DomLevels.DIALOGUE);
+-          }
+-        }}
+-        onArtCraftAuthSuccess={(userInfo: any) => {
+-          authentication.status.value = AUTH_STATUS.LOGGED_IN;
++        isSignUp={false}
++        onOpenChange={handleLoginOpenChange}
++        onArtCraftAuthSuccess={(userInfo) => {
+           authentication.userInfo.value = userInfo;
++          authentication.status.value = AUTH_STATUS.LOGGED_IN;
+         }}
+       />
+ 
+diff --git a/frontend/libs/components/login-modal/src/lib/login-modal.spec.tsx b/frontend/libs/components/login-modal/src/lib/login-modal.spec.tsx
+index dcffc9a10beb65a629d0cbb459de10c6ff3a0058..17f20a5f6324f5e5bcd3337d97d14a09d8a5b599 100644
+--- a/frontend/libs/components/login-modal/src/lib/login-modal.spec.tsx
++++ b/frontend/libs/components/login-modal/src/lib/login-modal.spec.tsx
+@@ -7,7 +7,6 @@ const { native, forbiddenFetch } = vi.hoisted(() => ({ native: vi.fn(), forbidde
+ vi.mock("@tauri-apps/api/core", () => ({ invoke: native }));
+ vi.mock("@storyteller/api", () => { throw new Error("Authentication UI must not import API clients"); });
+ vi.mock("@storyteller/tauri-utils", () => ({ FetchProxy: forbiddenFetch }));
+-vi.mock("@headlessui/react", () => ({ Transition: ({ show, children }: any) => show ? children : null, TransitionChild: ({ children }: any) => children }));
+ vi.mock("@storyteller/icons", () => ({ DynamicIcon: () => null, DiscordIcon: () => null }));
+ vi.mock("@storyteller/ui-button", () => ({ Button: ({ children, variant, icon, iconFlip, ...props }: any) => <button {...props}>{children}</button> }));
+ vi.mock("@storyteller/ui-input", () => ({ Input: ({ inputClassName, ...props }: any) => <input {...props} /> }));
+@@ -20,7 +19,7 @@ beforeEach(() => {
+   vi.stubGlobal("fetch", forbiddenFetch);
+   forbiddenFetch.mockClear();
+   localStorage.clear();
+-  useLoginModalStore.setState({ isOpen: true, recheckTrigger: 0 });
++  useLoginModalStore.setState({ isOpen: true, sessionRevision: 0 });
+   native.mockReset().mockImplementation(async (command: string) => {
+     if (command === "storyteller_get_login_session_command") return null;
+     if (command === "storyteller_create_login_challenge_command") return {
+@@ -42,6 +41,38 @@ afterEach(() => {
+ });
+ 
+ describe("native login modal integration", () => {
++  it.each([null, { status: 503, message: "Offline", retryable: true }])("launches without blocking local use when there is no active session (%j)", async (session) => {
++    useLoginModalStore.setState({ isOpen: false });
++    if (session) native.mockRejectedValueOnce(session);
++    else native.mockResolvedValueOnce(null);
++    const success = vi.fn();
++    await act(async () => {
++      render(<><button onClick={useLoginModalStore.getState().openModal}>Sign in</button><LoginModal isSignUp={false} onArtCraftAuthSuccess={success} /></>);
++    });
++    expect(screen.queryByRole("dialog")).toBeNull();
++    expect(success).not.toHaveBeenCalled();
++
++    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
++    expect(screen.getByRole("dialog", { name: "ArtCraft account" })).toBeTruthy();
++    expect(screen.getByPlaceholderText("you@example.com or username")).toBeTruthy();
++    fireEvent.click(screen.getByRole("button", { name: "Close sign-in" }));
++    expect(useLoginModalStore.getState().isOpen).toBe(false);
++  });
++
++  it("does not restore an earlier session after logout", async () => {
++    useLoginModalStore.setState({ isOpen: false });
++    let finishCheck: (value: unknown) => void = () => {};
++    native.mockImplementationOnce(() => new Promise((resolve) => { finishCheck = resolve; }));
++    const success = vi.fn();
++    render(<LoginModal onArtCraftAuthSuccess={success} />);
++    await act(async () => {
++      useLoginModalStore.getState().invalidateSessionCheck();
++      finishCheck(USER);
++    });
++    expect(success).not.toHaveBeenCalled();
++    expect(screen.queryByRole("dialog")).toBeNull();
++  });
++
+   it("shows website and QR login only on the login screen", async () => {
+     await act(async () => { render(<LoginModal />); });
+     expect(screen.getByText("Create your account")).toBeTruthy();
+diff --git a/frontend/libs/components/login-modal/src/lib/login-modal.tsx b/frontend/libs/components/login-modal/src/lib/login-modal.tsx
+index 72969d417425e7d83cc2949bfe104317e5d9d6ba..2d8083c0bd10b4c5be6fe137cc318dbe52fb5ed5 100644
+--- a/frontend/libs/components/login-modal/src/lib/login-modal.tsx
++++ b/frontend/libs/components/login-modal/src/lib/login-modal.tsx
+@@ -1,13 +1,23 @@
+ import { Button } from "@storyteller/ui-button";
+-import { Transition, TransitionChild } from "@headlessui/react";
++import {
++  Dialog,
++  DialogPanel,
++  Transition,
++  TransitionChild,
++} from "@headlessui/react";
+ import { useState, useEffect, useRef } from "react";
+-import { ArrowRightIcon } from "lucide-react";
++import { ArrowRightIcon, XIcon } from "lucide-react";
+ import { DiscordIcon } from "@storyteller/icons";
+ import type { UserInfo } from "@storyteller/api";
+ import { DesktopLoginBridge } from "./DesktopLoginBridge";
+ import { LoginSuccess } from "./LoginSuccess";
+ import { ArtCraftSignUp } from "./artcraft-signup";
+-import { getNativeLoginSession, passwordLogin, passwordSignup, isDesktopLoginError } from "./NativeLoginBridge";
++import {
++  getNativeLoginSession,
++  passwordLogin,
++  passwordSignup,
++  isDesktopLoginError,
++} from "./NativeLoginBridge";
+ import { useLoginModalStore } from "./useLoginModalStore";
+ 
+ // Webapp auth-showcase video (swap by passing `videoUrl`).
+@@ -24,7 +34,7 @@ const FRAME_CORNERS = [
+ interface LoginModalProps {
+   onClose?: () => void;
+   onOpenChange?: (isOpen: boolean) => void;
+-  onArtCraftAuthSuccess?: (userInfo: any) => void;
++  onArtCraftAuthSuccess?: (userInfo: UserInfo) => void;
+   isSignUp?: boolean;
+   /** Optional direct media URL for the right-pane showcase video. */
+   videoUrl?: string;
+@@ -41,9 +51,8 @@ export function LoginModal({
+   isSignUp: initialIsSignUp = true,
+   videoUrl = DEFAULT_SHOWCASE_VIDEO,
+ }: LoginModalProps) {
+-  const { isOpen, recheckTrigger, closeModal } = useLoginModalStore();
++  const { isOpen, closeModal } = useLoginModalStore();
+   const [isLoading, setIsLoading] = useState(false);
+-  const [_isLoggedInArtCraft, setIsLoggedInArtCraft] = useState(false);
+   const [isSignUp, setIsSignUp] = useState(initialIsSignUp);
+   const [errorMessage, setErrorMessage] = useState("");
+   const [showDiscord, setShowDiscord] = useState(false);
+@@ -57,33 +66,31 @@ export function LoginModal({
+   const afterClose = useRef(onClose);
+   afterClose.current = onClose;
+ 
+-  // A stale startup/recheck response must never reopen the modal after login.
++  // Restore an existing session in the background. The dialog only opens in
++  // response to an explicit sign-in action.
+   useEffect(() => {
+-    const generation = ++authGeneration.current;
++    const generation = authGeneration.current;
++    const { sessionRevision } = useLoginModalStore.getState();
+     let active = true;
+-    getNativeLoginSession().then((user) => {
+-      if (!active || generation !== authGeneration.current) return;
+-      if (user) {
+-        setIsLoggedInArtCraft(true);
++    void getNativeLoginSession()
++      .then((user) => {
++        if (
++          !active ||
++          generation !== authGeneration.current ||
++          sessionRevision !== useLoginModalStore.getState().sessionRevision ||
++          !user
++        )
++          return;
+         authSuccess.current?.(user);
+         closeModal();
+-      } else {
+-        setIsLoading(false);
+-        setIsSignUp(initialIsSignUp);
+-        setErrorMessage("");
+-        setShowDiscord(false);
+-        setShowSuccess(false);
+-        setLoggedInUsername(null);
+-        setIsLoggedInArtCraft(false);
+-        useLoginModalStore.getState().openModal();
+-      }
+-    }).catch((error) => {
+-      if (!active || generation !== authGeneration.current) return;
+-      setErrorMessage(isDesktopLoginError(error) ? error.message : "Unable to check your account. Please sign in again.");
+-      useLoginModalStore.getState().openModal();
+-    });
+-    return () => { active = false; };
+-  }, [recheckTrigger, closeModal, initialIsSignUp]);
++      })
++      .catch(() => {
++        // An unavailable account service does not interrupt local use.
++      });
++    return () => {
++      active = false;
++    };
++  }, [closeModal]);
+ 
+   useEffect(() => {
+     if (onOpenChange) onOpenChange(isOpen);
+@@ -92,6 +99,7 @@ export function LoginModal({
+   useEffect(() => {
+     if (loggedInUsername === null || !isOpen) return;
+     const timer = window.setTimeout(() => {
++      setLoggedInUsername(null);
+       closeModal();
+       afterClose.current?.();
+     }, LOGIN_SUCCESS_DURATION_MS);
+@@ -99,12 +107,22 @@ export function LoginModal({
+   }, [loggedInUsername, isOpen, closeModal]);
+ 
+   const handleClose = () => {
++    setIsSignUp(initialIsSignUp);
++    setErrorMessage("");
++    setShowDiscord(false);
++    setShowSuccess(false);
++    setIsChallengeActive(false);
++    setLoggedInUsername(null);
+     closeModal();
+     onClose?.();
+   };
+ 
+   const handleDiscordJoin = () => {
+-    window.open("https://discord.gg/75svZP2Vje", "_blank", "noopener,noreferrer");
++    window.open(
++      "https://discord.gg/75svZP2Vje",
++      "_blank",
++      "noopener,noreferrer",
++    );
+     setShowDiscord(false);
+     setShowSuccess(true);
+   };
+@@ -112,9 +130,9 @@ export function LoginModal({
+   const handleLoginSuccess = (user: UserInfo) => {
+     authGeneration.current += 1;
+     setIsLoading(false);
+-    setIsLoggedInArtCraft(true);
+     setIsChallengeActive(false);
+-    setLoggedInUsername(user.username);
++    if (useLoginModalStore.getState().isOpen)
++      setLoggedInUsername(user.username);
+     authSuccess.current?.(user);
+   };
+ 
+@@ -122,8 +140,9 @@ export function LoginModal({
+     username: string,
+     email: string,
+     password: string,
+-    passwordConfirmation: string
++    passwordConfirmation: string,
+   ) => {
++    if (isLoading) return;
+     setIsLoading(true);
+     setErrorMessage("");
+     const generation = ++authGeneration.current;
+@@ -133,14 +152,21 @@ export function LoginModal({
+         : await passwordLogin(username || email, password);
+       if (generation !== authGeneration.current) return;
+       if (isSignUp) {
+-        setIsLoggedInArtCraft(true);
+         authSuccess.current?.(user);
+-        setShowDiscord(true);
++        if (useLoginModalStore.getState().isOpen) setShowDiscord(true);
+       } else {
+         handleLoginSuccess(user);
+       }
+     } catch (error) {
+-      if (generation === authGeneration.current) setErrorMessage(isDesktopLoginError(error) ? error.message : "An unexpected error occurred. Please try again.");
++      if (
++        generation === authGeneration.current &&
++        useLoginModalStore.getState().isOpen
++      )
++        setErrorMessage(
++          isDesktopLoginError(error)
++            ? error.message
++            : "An unexpected error occurred. Please try again.",
++        );
+     } finally {
+       if (generation === authGeneration.current) setIsLoading(false);
+     }
+@@ -207,8 +233,12 @@ export function LoginModal({
+   const inOnboarding = showDiscord || showSuccess;
+ 
+   return (
+-    <Transition appear show={isOpen} afterLeave={() => setLoggedInUsername(null)}>
+-      <div className="fixed inset-0 z-[100]">
++    <Transition appear show={isOpen}>
++      <Dialog
++        onClose={handleClose}
++        aria-label="ArtCraft account"
++        className="relative z-[100]"
++      >
+         <TransitionChild
+           enter="ease-out duration-300"
+           enterFrom="opacity-0"
+@@ -217,101 +247,124 @@ export function LoginModal({
+           leaveFrom="opacity-100"
+           leaveTo="opacity-0"
+         >
+-          <div className="fixed inset-0 cursor-pointer bg-black/80" />
++          <div className="fixed inset-0 bg-black/80" />
+         </TransitionChild>
+-        <div className="fixed inset-0 flex items-center justify-center p-4">
+-          <TransitionChild
+-            enter="ease-out duration-300"
+-            enterFrom="opacity-0 scale-95"
+-            enterTo="opacity-100 scale-100"
+-            leave="ease-in duration-200"
+-            leaveFrom="opacity-100 scale-100"
+-            leaveTo="opacity-0 scale-95"
+-          >
+-            <div
+-              role="presentation"
+-              className={`relative w-full ${loggedInUsername !== null ? "max-w-md" : "max-w-lg lg:max-w-5xl"}`}
+-              onClick={(e) => e.stopPropagation()}
++        <div className="fixed inset-0 overflow-y-auto p-4">
++          <div className="flex min-h-full items-center justify-center">
++            <TransitionChild
++              enter="ease-out duration-300"
++              enterFrom="opacity-0 scale-95"
++              enterTo="opacity-100 scale-100"
++              leave="ease-in duration-200"
++              leaveFrom="opacity-100 scale-100"
++              leaveTo="opacity-0 scale-95"
+             >
+-              <div
+-                className={`relative flex w-full overflow-hidden border border-white/20 bg-[#1e1f22] text-white ${loggedInUsername !== null ? "" : "lg:min-h-[560px]"}`}
++              <DialogPanel
++                className={`relative w-full ${loggedInUsername !== null ? "max-w-md" : "max-w-lg lg:max-w-5xl"}`}
+               >
+-                {loggedInUsername !== null ? (
+-                  <LoginSuccess username={loggedInUsername} />
+-                ) : inOnboarding ? (
+-                  renderOnboarding()
+-                ) : (
+-                  <>
+-                    {/* ── Form pane ── (no dismiss control — login is required) */}
+-                    <div className="relative flex w-full flex-col lg:w-1/2">
+-                      <div className="flex flex-1 flex-col justify-center px-6 py-10 sm:px-10 sm:py-12">
+-                        <div className="w-full">
+-                          <div className="mb-8 text-left">
+-                            <img
+-                              src="/resources/logo/artcraft-icon.png"
+-                              alt="ArtCraft"
+-                              className="pointer-events-none mb-8 h-8 w-auto select-none"
+-                              draggable={false}
+-                            />
+-                            <h1 className="mb-3 text-balance font-display text-3xl leading-[1.05] tracking-tight sm:text-4xl">
+-                              {isSignUp ? (
+-                                "Create your account"
+-                              ) : (
+-                                <>
+-                                  Welcome{" "}
+-                                  <span className="font-serif-italic">back.</span>
+-                                </>
+-                              )}
+-                            </h1>
+-                            <p className="text-sm leading-relaxed text-white/60">
+-                              {isSignUp
+-                                ? "Sign up to start creating with ArtCraft"
+-                                : "Log in to your creative workspace."}
+-                            </p>
++                <button
++                  type="button"
++                  data-autofocus
++                  aria-label="Close sign-in"
++                  className="absolute right-3 top-3 z-10 flex size-9 items-center justify-center rounded bg-black/80 text-white hover:bg-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
++                  onClick={handleClose}
++                >
++                  <XIcon size={18} aria-hidden="true" />
++                </button>
++                <div
++                  className={`relative flex w-full overflow-hidden border border-white/20 bg-[#1e1f22] text-white ${loggedInUsername !== null ? "" : "lg:min-h-[560px]"}`}
++                >
++                  {loggedInUsername !== null ? (
++                    <LoginSuccess username={loggedInUsername} />
++                  ) : inOnboarding ? (
++                    renderOnboarding()
++                  ) : (
++                    <>
++                      {/* ── Form pane ── */}
++                      <div className="relative flex w-full flex-col lg:w-1/2">
++                        <div className="flex flex-1 flex-col justify-center px-6 py-10 sm:px-10 sm:py-12">
++                          <div className="w-full">
++                            <div className="mb-8 text-left">
++                              <img
++                                src="/resources/logo/artcraft-icon.png"
++                                alt="ArtCraft"
++                                className="pointer-events-none mb-8 h-8 w-auto select-none"
++                                draggable={false}
++                              />
++                              <h1 className="mb-3 text-balance font-display text-3xl leading-[1.05] tracking-tight sm:text-4xl">
++                                {isSignUp ? (
++                                  "Create your account"
++                                ) : (
++                                  <>
++                                    Welcome{" "}
++                                    <span className="font-serif-italic">
++                                      back.
++                                    </span>
++                                  </>
++                                )}
++                              </h1>
++                              <p className="text-sm leading-relaxed text-white/60">
++                                {isSignUp
++                                  ? "Create an account to use ArtCraft’s online services."
++                                  : "Sign in to use ArtCraft’s online services."}
++                              </p>
++                            </div>
++
++                            {isOpen && !isSignUp && (
++                              <DesktopLoginBridge
++                                onActiveChange={setIsChallengeActive}
++                                onStart={() => {
++                                  authGeneration.current += 1;
++                                }}
++                                onSuccess={handleLoginSuccess}
++                              />
++                            )}
++                            {!isSignUp && !isChallengeActive && (
++                              <div className="mb-6 flex items-center gap-4 before:h-px before:flex-1 before:bg-white/15 after:h-px after:flex-1 after:bg-white/15">
++                                <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">
++                                  or
++                                </span>
++                              </div>
++                            )}
++                            {!isChallengeActive && (
++                              <ArtCraftSignUp
++                                onSubmit={handleAuthSubmit}
++                                isSignUp={isSignUp}
++                                onToggleMode={() =>
++                                  setIsSignUp((prev) => !prev)
++                                }
++                                errorMessage={errorMessage}
++                                isLoading={isLoading}
++                              />
++                            )}
+                           </div>
++                        </div>
+ 
+-                          {!isSignUp && <DesktopLoginBridge onActiveChange={setIsChallengeActive} onStart={() => { authGeneration.current += 1; }} onSuccess={handleLoginSuccess} />}
+-                          {!isSignUp && !isChallengeActive && (
+-                            <div className="mb-6 flex items-center gap-4 before:h-px before:flex-1 before:bg-white/15 after:h-px after:flex-1 after:bg-white/15">
+-                              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">
+-                                or
+-                              </span>
+-                            </div>
+-                          )}
+-                          {!isChallengeActive && <ArtCraftSignUp
+-                            onSubmit={handleAuthSubmit}
+-                            isSignUp={isSignUp}
+-                            onToggleMode={() => setIsSignUp((prev) => !prev)}
+-                            errorMessage={errorMessage}
+-                            isLoading={isLoading}
+-                          />}
++                        <div className="px-6 pb-6 text-center font-mono text-[10px] uppercase tracking-[0.12em] text-white/25 sm:px-10">
++                          &copy; {new Date().getFullYear()} ArtCraft. All rights
++                          reserved.
+                         </div>
+                       </div>
+ 
+-                      <div className="px-6 pb-6 text-center font-mono text-[10px] uppercase tracking-[0.12em] text-white/25 sm:px-10">
+-                        &copy; {new Date().getFullYear()} ArtCraft. All rights
+-                        reserved.
++                      {/* ── Showcase pane (desktop only) ── */}
++                      <div className="relative hidden border-l border-white/15 lg:block lg:w-1/2">
++                        <LoginShowcase videoUrl={videoUrl} />
+                       </div>
+-                    </div>
+-
+-                    {/* ── Showcase pane (desktop only) ── */}
+-                    <div className="relative hidden border-l border-white/15 lg:block lg:w-1/2">
+-                      <LoginShowcase videoUrl={videoUrl} />
+-                    </div>
+-                  </>
+-                )}
+-              </div>
+-              {FRAME_CORNERS.map((corner) => (
+-                <span
+-                  key={corner}
+-                  aria-hidden="true"
+-                  className={`frame-corner-mark ${corner}`}
+-                />
+-              ))}
+-            </div>
+-          </TransitionChild>
++                    </>
++                  )}
++                </div>
++                {FRAME_CORNERS.map((corner) => (
++                  <span
++                    key={corner}
++                    aria-hidden="true"
++                    className={`frame-corner-mark ${corner}`}
++                  />
++                ))}
++              </DialogPanel>
++            </TransitionChild>
++          </div>
+         </div>
+-      </div>
++      </Dialog>
+     </Transition>
+   );
+ }
+diff --git a/frontend/libs/components/login-modal/src/lib/useLoginModalStore.ts b/frontend/libs/components/login-modal/src/lib/useLoginModalStore.ts
+index 1b917f51bc7192bbf14fe39455d7fe8e55b9f0f4..2696db00a95ae3906228457f512e687405a82631 100644
+--- a/frontend/libs/components/login-modal/src/lib/useLoginModalStore.ts
++++ b/frontend/libs/components/login-modal/src/lib/useLoginModalStore.ts
+@@ -2,17 +2,17 @@ import { create } from "zustand";
+ 
+ interface LoginModalStore {
+   isOpen: boolean;
+-  recheckTrigger: number;
++  sessionRevision: number;
++  invalidateSessionCheck: () => void;
+   openModal: () => void;
+   closeModal: () => void;
+-  triggerRecheck: () => void;
+ }
+ 
+ export const useLoginModalStore = create<LoginModalStore>((set) => ({
+   isOpen: false,
+-  recheckTrigger: 0,
++  sessionRevision: 0,
++  invalidateSessionCheck: () =>
++    set((state) => ({ sessionRevision: state.sessionRevision + 1 })),
+   openModal: () => set({ isOpen: true }),
+   closeModal: () => set({ isOpen: false }),
+-  triggerRecheck: () =>
+-    set((state) => ({ recheckTrigger: state.recheckTrigger + 1 })),
+ }));
+diff --git a/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/AccountSettingsPane.tsx b/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/AccountSettingsPane.tsx
+index bf13584d15733eb476b69dffcb7b1e4ceedf7f9c..ace441394a001d9f08dfabb21c42d9333bbba3dc 100644
+--- a/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/AccountSettingsPane.tsx
++++ b/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/AccountSettingsPane.tsx
+@@ -4,15 +4,18 @@ import { GrokGetCredentialInfo, MidjourneyGetCredentialInfo } from "@storyteller
+ 
+ interface AccountSettingsPaneProps {
+   globalAccountLogoutCallback: () => void;
++  onLoginClick: () => void;
+ }
+ 
+ export const AccountSettingsPane = ({
+   globalAccountLogoutCallback,
++  onLoginClick,
+ }: AccountSettingsPaneProps) => {
+   return (
+     <div className="flex flex-col gap-5 pt-3 text-base-fg">
+       <ArtcraftAccountBlock
+         globalAccountLogoutCallback={globalAccountLogoutCallback}
++        onLoginClick={onLoginClick}
+       />
+       <hr className="border-ui-panel-border" />
+       <ProviderAccountBlock
+diff --git a/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/ArtcraftAccountBlock.spec.tsx b/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/ArtcraftAccountBlock.spec.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce02e13d43d127c056e43714337283121036502b
+--- /dev/null
++++ b/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/ArtcraftAccountBlock.spec.tsx
+@@ -0,0 +1,73 @@
++import { cleanup, render, screen } from "@testing-library/react";
++import userEvent from "@testing-library/user-event";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++import { useLoginModalStore } from "@storyteller/ui-login-modal";
++import { ArtcraftAccountBlock } from "./ArtcraftAccountBlock";
++
++const account = vi.hoisted(() => ({
++  getSession: vi.fn(),
++  logout: vi.fn(),
++  native: vi.fn(),
++}));
++
++vi.mock("@storyteller/api", () => ({
++  UsersApi: class {
++    GetSession = account.getSession;
++    Logout = account.logout;
++  },
++}));
++vi.mock("@tauri-apps/api/core", () => ({ invoke: account.native }));
++
++beforeEach(() => {
++  useLoginModalStore.setState(useLoginModalStore.getInitialState(), true);
++  account.getSession.mockResolvedValue({
++    success: true,
++    data: { loggedIn: true, user: { display_name: "Local test account" } },
++  });
++});
++afterEach(() => {
++  cleanup();
++  vi.resetAllMocks();
++});
++
++it("opens the optional login only when requested from Accounts", async () => {
++  account.getSession.mockResolvedValueOnce({
++    success: true,
++    data: { loggedIn: false },
++  });
++  const onLoginClick = vi.fn();
++  const onLogout = vi.fn();
++  render(
++    <ArtcraftAccountBlock
++      globalAccountLogoutCallback={onLogout}
++      onLoginClick={onLoginClick}
++    />,
++  );
++  const signIn = await screen.findByRole("button", { name: "Log In" });
++  expect(useLoginModalStore.getState().isOpen).toBe(false);
++  await userEvent.click(signIn);
++  expect(onLoginClick).toHaveBeenCalledOnce();
++  expect(useLoginModalStore.getState().isOpen).toBe(true);
++  expect(onLogout).not.toHaveBeenCalled();
++});
++
++it("clears native credentials on logout even if offline and keeps sign-in closed", async () => {
++  account.logout.mockRejectedValueOnce(new Error("Offline"));
++  account.native.mockResolvedValueOnce({ status: "success" });
++  const onLogout = vi.fn();
++  const onLoginClick = vi.fn();
++  render(
++    <ArtcraftAccountBlock
++      globalAccountLogoutCallback={onLogout}
++      onLoginClick={onLoginClick}
++    />,
++  );
++  await userEvent.click(await screen.findByRole("button", { name: "Log Out" }));
++  await screen.findByText("Not logged in");
++  expect(account.native).toHaveBeenCalledExactlyOnceWith(
++    "storyteller_purge_credentials_command",
++  );
++  expect(onLogout).toHaveBeenCalledOnce();
++  expect(onLoginClick).not.toHaveBeenCalled();
++  expect(useLoginModalStore.getState().isOpen).toBe(false);
++});
+diff --git a/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/ArtcraftAccountBlock.tsx b/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/ArtcraftAccountBlock.tsx
+index ff05bf14c57110ac1a8b07d22fafd453bdb1e0c8..63662f0132b997ad60943c7667c72e8709157cbf 100644
+--- a/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/ArtcraftAccountBlock.tsx
++++ b/frontend/libs/components/settings-modal/src/lib/panes/AccountSettings/ArtcraftAccountBlock.tsx
+@@ -11,25 +11,27 @@ const usersApi = new UsersApi();
+ 
+ export interface ArtcraftAccountBlockProps {
+   globalAccountLogoutCallback: () => void;
++  onLoginClick: () => void;
+ }
+ 
+ export const ArtcraftAccountBlock = ({
+   globalAccountLogoutCallback,
++  onLoginClick,
+ }: ArtcraftAccountBlockProps) => {
+-  const { triggerRecheck } = useLoginModalStore();
+   const [artcraftSession, setArtcraftSession] = useState<UserInfo | undefined>(
+-    undefined
++    undefined,
+   );
+   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+   const [isCheckingArtcraftSession, setIsCheckingArtcraftSession] =
+     useState(false);
+ 
++  const [logoutError, setLogoutError] = useState(false);
++
+   useEffect(() => {
+     const fetchSession = async () => {
+       setIsCheckingArtcraftSession(true);
+       try {
+         const result = await usersApi.GetSession();
+-        console.log(">>> result", result);
+         setArtcraftSession(result?.data?.user);
+         setIsLoggedIn(result?.data?.loggedIn || false);
+       } catch (e) {
+@@ -45,21 +47,26 @@ export const ArtcraftAccountBlock = ({
+ 
+   const handleArtcraftButton = async () => {
+     if (isCheckingArtcraftSession) return;
+-    if (isLoggedIn) {
+-      setIsCheckingArtcraftSession(true);
+-      await usersApi.Logout();
++    if (!isLoggedIn) {
++      onLoginClick();
++      useLoginModalStore.getState().openModal();
++      return;
++    }
++
++    setIsCheckingArtcraftSession(true);
++    setLogoutError(false);
++    useLoginModalStore.getState().invalidateSessionCheck();
++    try {
++      // Clear local credentials even if the account server is unavailable.
++      await usersApi.Logout().catch(() => {});
++      await invoke("storyteller_purge_credentials_command");
+       setArtcraftSession(undefined);
+       setIsLoggedIn(false);
++      globalAccountLogoutCallback();
++    } catch {
++      setLogoutError(true);
++    } finally {
+       setIsCheckingArtcraftSession(false);
+-      globalAccountLogoutCallback(); // TODO: This resets the old global application state
+-
+-
+-      triggerRecheck(); // Trigger modal to recheck session and potentially open
+-
+-      await invoke("storyteller_purge_credentials_command");
+-
+-    } else {
+-      triggerRecheck(); // Open login modal instead of redirecting
+     }
+   };
+ 
+@@ -72,17 +79,22 @@ export const ArtcraftAccountBlock = ({
+         <p className="truncate text-sm font-medium text-base-fg/80">
+           {artcraftSession?.display_name || "Not logged in"}
+         </p>
++        {logoutError && (
++          <p role="alert">
++            Could not clear the saved session. Try logging out again.
++          </p>
++        )}
+       </div>
+       <Button
+         variant={
+           isCheckingArtcraftSession
+             ? "secondary"
+             : isLoggedIn
+-            ? "destructive"
+-            : "primary"
++              ? "destructive"
++              : "primary"
+         }
+         className="h-9 shrink-0 px-3"
+-        onClick={handleArtcraftButton}
++        onClick={() => void handleArtcraftButton()}
+         disabled={isCheckingArtcraftSession}
+       >
+         {isCheckingArtcraftSession ? (
+diff --git a/frontend/libs/components/settings-modal/src/lib/settings-modal.tsx b/frontend/libs/components/settings-modal/src/lib/settings-modal.tsx
+index 7feb4fbcebc07b65335b19c42ae05f9ae7934fe3..337c8fce90ac7f44d60cd815c5b6933fe3812828 100644
+--- a/frontend/libs/components/settings-modal/src/lib/settings-modal.tsx
++++ b/frontend/libs/components/settings-modal/src/lib/settings-modal.tsx
+@@ -110,6 +110,7 @@ export const SettingsModal = ({
+         return (
+           <AccountSettingsPane
+             globalAccountLogoutCallback={globalAccountLogoutCallback}
++            onLoginClick={onClose}
+           />
+         );
+       case "about":
+-- 
+2.56.1
+
