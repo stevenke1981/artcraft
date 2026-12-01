@@ -2,7 +2,7 @@ name: One-off Windows guest QA
 on:
   push:
     branches: [scratch/windows-guest-qa]
-    paths: [.github/workflows/guest-win-qa.yml, .github/guest-smoke.mjs]
+    paths: [.github/workflows/guest-win-qa.yml, .github/guest-uia.ps1, .github/test-patch.ps1]
 permissions:
   contents: read
 jobs:
@@ -14,10 +14,9 @@ jobs:
       ARTCRAFT_RELEASE_TAG: artcraft-v0.42.2
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: '22'
+          persist-credentials: false
       - name: Download and extract the new x64 MSI
         shell: pwsh
         run: |
@@ -50,16 +49,41 @@ jobs:
           $nativeData = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Artcraft'
           if (Test-Path $nativeData) { throw "Expected a clean native ArtCraft user directory" }
           $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $qa 'webview-profile'
-          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-          $listener.Start()
-          $port = $listener.LocalEndpoint.Port
-          $listener.Stop()
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
           Remove-Item Env:GH_TOKEN
-          $app = Start-Process -FilePath $env:ARTCRAFT_EXE -PassThru
+          $runtime = @(Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Filter 'msedgewebview2.exe' -Recurse -ErrorAction SilentlyContinue)
+          if ($runtime.Count -eq 0) {
+            $bootstrapper = Join-Path $qa 'MicrosoftEdgeWebView2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper
+            $setup = Start-Process $bootstrapper -ArgumentList '/silent /install' -PassThru -Wait
+            if ($setup.ExitCode -ne 0) { throw "WebView2 setup failed: $($setup.ExitCode)" }
+          } else {
+            $runtime | Select-Object -Last 3 | ForEach-Object { "WebView2 version: $($_.VersionInfo.ProductVersion)" }
+          }
+          $stdout = Join-Path $qa 'app.stdout'
+          $stderr = Join-Path $qa 'app.stderr'
+          $started = Get-Date
+          $app = Start-Process -FilePath $env:ARTCRAFT_EXE -WorkingDirectory (Split-Path $env:ARTCRAFT_EXE) -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+          "ArtCraft started as PID $($app.Id)"
           try {
-            node .github/guest-smoke.mjs $port $env:ARTCRAFT_RELEASE_TAG
+            powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .github/guest-uia.ps1 -AppId $app.Id -ReleaseTag $env:ARTCRAFT_RELEASE_TAG
             if ($LASTEXITCODE -ne 0) { throw "Production guest smoke test failed" }
           } finally {
-            if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+            $app.Refresh()
+            if ($app.HasExited) {
+              "ArtCraft exited: $($app.ExitCode) (0x$($app.ExitCode.ToString('X8')))"
+              Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$started; ID=1000,1001} -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match 'artcraft\.exe' } | Select-Object -First 2 |
+                ForEach-Object { $_.Message -split "`n" | Where-Object { $_ -match '^Faulting (application|module) name|^Exception code' } }
+            } else {
+              "ArtCraft alive; HWND $($app.MainWindowHandle); title: $($app.MainWindowTitle)"
+              Stop-Process -Id $app.Id -Force
+            }
+            "WebView2 processes: $(@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
+            "WebView2 profile created: $(Test-Path $env:WEBVIEW2_USER_DATA_FOLDER)"
+            "Native profile created: $(Test-Path $nativeData)"
+            foreach ($file in @($stdout,$stderr)) {
+              Get-Content $file -Tail 12 | Where-Object {
+                $_ -match 'get_app_info_command called|Loading config|Initializing backend runtime|Sizing and positioning window|panicked at|Error creating'
+              }
+            }
           }
