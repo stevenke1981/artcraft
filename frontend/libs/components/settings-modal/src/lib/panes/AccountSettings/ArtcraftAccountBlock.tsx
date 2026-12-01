@@ -11,25 +11,27 @@ const usersApi = new UsersApi();
 
 export interface ArtcraftAccountBlockProps {
   globalAccountLogoutCallback: () => void;
+  onLoginClick: () => void;
 }
 
 export const ArtcraftAccountBlock = ({
   globalAccountLogoutCallback,
+  onLoginClick,
 }: ArtcraftAccountBlockProps) => {
-  const { triggerRecheck } = useLoginModalStore();
   const [artcraftSession, setArtcraftSession] = useState<UserInfo | undefined>(
-    undefined
+    undefined,
   );
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [isCheckingArtcraftSession, setIsCheckingArtcraftSession] =
     useState(false);
+
+  const [logoutError, setLogoutError] = useState(false);
 
   useEffect(() => {
     const fetchSession = async () => {
       setIsCheckingArtcraftSession(true);
       try {
         const result = await usersApi.GetSession();
-        console.log(">>> result", result);
         setArtcraftSession(result?.data?.user);
         setIsLoggedIn(result?.data?.loggedIn || false);
       } catch (e) {
@@ -45,21 +47,26 @@ export const ArtcraftAccountBlock = ({
 
   const handleArtcraftButton = async () => {
     if (isCheckingArtcraftSession) return;
-    if (isLoggedIn) {
-      setIsCheckingArtcraftSession(true);
-      await usersApi.Logout();
+    if (!isLoggedIn) {
+      onLoginClick();
+      useLoginModalStore.getState().openModal();
+      return;
+    }
+
+    setIsCheckingArtcraftSession(true);
+    setLogoutError(false);
+    useLoginModalStore.getState().invalidateSessionCheck();
+    try {
+      // Clear local credentials even if the account server is unavailable.
+      await usersApi.Logout().catch(() => {});
+      await invoke("storyteller_purge_credentials_command");
       setArtcraftSession(undefined);
       setIsLoggedIn(false);
+      globalAccountLogoutCallback();
+    } catch {
+      setLogoutError(true);
+    } finally {
       setIsCheckingArtcraftSession(false);
-      globalAccountLogoutCallback(); // TODO: This resets the old global application state
-
-
-      triggerRecheck(); // Trigger modal to recheck session and potentially open
-
-      await invoke("storyteller_purge_credentials_command");
-
-    } else {
-      triggerRecheck(); // Open login modal instead of redirecting
     }
   };
 
@@ -72,17 +79,22 @@ export const ArtcraftAccountBlock = ({
         <p className="truncate text-sm font-medium text-base-fg/80">
           {artcraftSession?.display_name || "Not logged in"}
         </p>
+        {logoutError && (
+          <p role="alert">
+            Could not clear the saved session. Try logging out again.
+          </p>
+        )}
       </div>
       <Button
         variant={
           isCheckingArtcraftSession
             ? "secondary"
             : isLoggedIn
-            ? "destructive"
-            : "primary"
+              ? "destructive"
+              : "primary"
         }
         className="h-9 shrink-0 px-3"
-        onClick={handleArtcraftButton}
+        onClick={() => void handleArtcraftButton()}
         disabled={isCheckingArtcraftSession}
       >
         {isCheckingArtcraftSession ? (

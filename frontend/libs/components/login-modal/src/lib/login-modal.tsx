@@ -1,13 +1,23 @@
 import { Button } from "@storyteller/ui-button";
-import { Transition, TransitionChild } from "@headlessui/react";
+import {
+  Dialog,
+  DialogPanel,
+  Transition,
+  TransitionChild,
+} from "@headlessui/react";
 import { useState, useEffect, useRef } from "react";
-import { ArrowRightIcon } from "lucide-react";
+import { ArrowRightIcon, XIcon } from "lucide-react";
 import { DiscordIcon } from "@storyteller/icons";
 import type { UserInfo } from "@storyteller/api";
 import { DesktopLoginBridge } from "./DesktopLoginBridge";
 import { LoginSuccess } from "./LoginSuccess";
 import { ArtCraftSignUp } from "./artcraft-signup";
-import { getNativeLoginSession, passwordLogin, passwordSignup, isDesktopLoginError } from "./NativeLoginBridge";
+import {
+  getNativeLoginSession,
+  passwordLogin,
+  passwordSignup,
+  isDesktopLoginError,
+} from "./NativeLoginBridge";
 import { useLoginModalStore } from "./useLoginModalStore";
 
 // Webapp auth-showcase video (swap by passing `videoUrl`).
@@ -24,7 +34,7 @@ const FRAME_CORNERS = [
 interface LoginModalProps {
   onClose?: () => void;
   onOpenChange?: (isOpen: boolean) => void;
-  onArtCraftAuthSuccess?: (userInfo: any) => void;
+  onArtCraftAuthSuccess?: (userInfo: UserInfo) => void;
   isSignUp?: boolean;
   /** Optional direct media URL for the right-pane showcase video. */
   videoUrl?: string;
@@ -41,9 +51,8 @@ export function LoginModal({
   isSignUp: initialIsSignUp = true,
   videoUrl = DEFAULT_SHOWCASE_VIDEO,
 }: LoginModalProps) {
-  const { isOpen, recheckTrigger, closeModal } = useLoginModalStore();
+  const { isOpen, closeModal } = useLoginModalStore();
   const [isLoading, setIsLoading] = useState(false);
-  const [_isLoggedInArtCraft, setIsLoggedInArtCraft] = useState(false);
   const [isSignUp, setIsSignUp] = useState(initialIsSignUp);
   const [errorMessage, setErrorMessage] = useState("");
   const [showDiscord, setShowDiscord] = useState(false);
@@ -57,33 +66,31 @@ export function LoginModal({
   const afterClose = useRef(onClose);
   afterClose.current = onClose;
 
-  // A stale startup/recheck response must never reopen the modal after login.
+  // Restore an existing session in the background. The dialog only opens in
+  // response to an explicit sign-in action.
   useEffect(() => {
-    const generation = ++authGeneration.current;
+    const generation = authGeneration.current;
+    const { sessionRevision } = useLoginModalStore.getState();
     let active = true;
-    getNativeLoginSession().then((user) => {
-      if (!active || generation !== authGeneration.current) return;
-      if (user) {
-        setIsLoggedInArtCraft(true);
+    void getNativeLoginSession()
+      .then((user) => {
+        if (
+          !active ||
+          generation !== authGeneration.current ||
+          sessionRevision !== useLoginModalStore.getState().sessionRevision ||
+          !user
+        )
+          return;
         authSuccess.current?.(user);
         closeModal();
-      } else {
-        setIsLoading(false);
-        setIsSignUp(initialIsSignUp);
-        setErrorMessage("");
-        setShowDiscord(false);
-        setShowSuccess(false);
-        setLoggedInUsername(null);
-        setIsLoggedInArtCraft(false);
-        useLoginModalStore.getState().openModal();
-      }
-    }).catch((error) => {
-      if (!active || generation !== authGeneration.current) return;
-      setErrorMessage(isDesktopLoginError(error) ? error.message : "Unable to check your account. Please sign in again.");
-      useLoginModalStore.getState().openModal();
-    });
-    return () => { active = false; };
-  }, [recheckTrigger, closeModal, initialIsSignUp]);
+      })
+      .catch(() => {
+        // An unavailable account service does not interrupt local use.
+      });
+    return () => {
+      active = false;
+    };
+  }, [closeModal]);
 
   useEffect(() => {
     if (onOpenChange) onOpenChange(isOpen);
@@ -92,6 +99,7 @@ export function LoginModal({
   useEffect(() => {
     if (loggedInUsername === null || !isOpen) return;
     const timer = window.setTimeout(() => {
+      setLoggedInUsername(null);
       closeModal();
       afterClose.current?.();
     }, LOGIN_SUCCESS_DURATION_MS);
@@ -99,12 +107,22 @@ export function LoginModal({
   }, [loggedInUsername, isOpen, closeModal]);
 
   const handleClose = () => {
+    setIsSignUp(initialIsSignUp);
+    setErrorMessage("");
+    setShowDiscord(false);
+    setShowSuccess(false);
+    setIsChallengeActive(false);
+    setLoggedInUsername(null);
     closeModal();
     onClose?.();
   };
 
   const handleDiscordJoin = () => {
-    window.open("https://discord.gg/75svZP2Vje", "_blank", "noopener,noreferrer");
+    window.open(
+      "https://discord.gg/75svZP2Vje",
+      "_blank",
+      "noopener,noreferrer",
+    );
     setShowDiscord(false);
     setShowSuccess(true);
   };
@@ -112,9 +130,9 @@ export function LoginModal({
   const handleLoginSuccess = (user: UserInfo) => {
     authGeneration.current += 1;
     setIsLoading(false);
-    setIsLoggedInArtCraft(true);
     setIsChallengeActive(false);
-    setLoggedInUsername(user.username);
+    if (useLoginModalStore.getState().isOpen)
+      setLoggedInUsername(user.username);
     authSuccess.current?.(user);
   };
 
@@ -122,8 +140,9 @@ export function LoginModal({
     username: string,
     email: string,
     password: string,
-    passwordConfirmation: string
+    passwordConfirmation: string,
   ) => {
+    if (isLoading) return;
     setIsLoading(true);
     setErrorMessage("");
     const generation = ++authGeneration.current;
@@ -133,14 +152,21 @@ export function LoginModal({
         : await passwordLogin(username || email, password);
       if (generation !== authGeneration.current) return;
       if (isSignUp) {
-        setIsLoggedInArtCraft(true);
         authSuccess.current?.(user);
-        setShowDiscord(true);
+        if (useLoginModalStore.getState().isOpen) setShowDiscord(true);
       } else {
         handleLoginSuccess(user);
       }
     } catch (error) {
-      if (generation === authGeneration.current) setErrorMessage(isDesktopLoginError(error) ? error.message : "An unexpected error occurred. Please try again.");
+      if (
+        generation === authGeneration.current &&
+        useLoginModalStore.getState().isOpen
+      )
+        setErrorMessage(
+          isDesktopLoginError(error)
+            ? error.message
+            : "An unexpected error occurred. Please try again.",
+        );
     } finally {
       if (generation === authGeneration.current) setIsLoading(false);
     }
@@ -207,8 +233,12 @@ export function LoginModal({
   const inOnboarding = showDiscord || showSuccess;
 
   return (
-    <Transition appear show={isOpen} afterLeave={() => setLoggedInUsername(null)}>
-      <div className="fixed inset-0 z-[100]">
+    <Transition appear show={isOpen}>
+      <Dialog
+        onClose={handleClose}
+        aria-label="ArtCraft account"
+        className="relative z-[100]"
+      >
         <TransitionChild
           enter="ease-out duration-300"
           enterFrom="opacity-0"
@@ -217,101 +247,124 @@ export function LoginModal({
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div className="fixed inset-0 cursor-pointer bg-black/80" />
+          <div className="fixed inset-0 bg-black/80" />
         </TransitionChild>
-        <div className="fixed inset-0 flex items-center justify-center p-4">
-          <TransitionChild
-            enter="ease-out duration-300"
-            enterFrom="opacity-0 scale-95"
-            enterTo="opacity-100 scale-100"
-            leave="ease-in duration-200"
-            leaveFrom="opacity-100 scale-100"
-            leaveTo="opacity-0 scale-95"
-          >
-            <div
-              role="presentation"
-              className={`relative w-full ${loggedInUsername !== null ? "max-w-md" : "max-w-lg lg:max-w-5xl"}`}
-              onClick={(e) => e.stopPropagation()}
+        <div className="fixed inset-0 overflow-y-auto p-4">
+          <div className="flex min-h-full items-center justify-center">
+            <TransitionChild
+              enter="ease-out duration-300"
+              enterFrom="opacity-0 scale-95"
+              enterTo="opacity-100 scale-100"
+              leave="ease-in duration-200"
+              leaveFrom="opacity-100 scale-100"
+              leaveTo="opacity-0 scale-95"
             >
-              <div
-                className={`relative flex w-full overflow-hidden border border-white/20 bg-[#1e1f22] text-white ${loggedInUsername !== null ? "" : "lg:min-h-[560px]"}`}
+              <DialogPanel
+                className={`relative w-full ${loggedInUsername !== null ? "max-w-md" : "max-w-lg lg:max-w-5xl"}`}
               >
-                {loggedInUsername !== null ? (
-                  <LoginSuccess username={loggedInUsername} />
-                ) : inOnboarding ? (
-                  renderOnboarding()
-                ) : (
-                  <>
-                    {/* ── Form pane ── (no dismiss control — login is required) */}
-                    <div className="relative flex w-full flex-col lg:w-1/2">
-                      <div className="flex flex-1 flex-col justify-center px-6 py-10 sm:px-10 sm:py-12">
-                        <div className="w-full">
-                          <div className="mb-8 text-left">
-                            <img
-                              src="/resources/logo/artcraft-icon.png"
-                              alt="ArtCraft"
-                              className="pointer-events-none mb-8 h-8 w-auto select-none"
-                              draggable={false}
-                            />
-                            <h1 className="mb-3 text-balance font-display text-3xl leading-[1.05] tracking-tight sm:text-4xl">
-                              {isSignUp ? (
-                                "Create your account"
-                              ) : (
-                                <>
-                                  Welcome{" "}
-                                  <span className="font-serif-italic">back.</span>
-                                </>
-                              )}
-                            </h1>
-                            <p className="text-sm leading-relaxed text-white/60">
-                              {isSignUp
-                                ? "Sign up to start creating with ArtCraft"
-                                : "Log in to your creative workspace."}
-                            </p>
-                          </div>
-
-                          {!isSignUp && <DesktopLoginBridge onActiveChange={setIsChallengeActive} onStart={() => { authGeneration.current += 1; }} onSuccess={handleLoginSuccess} />}
-                          {!isSignUp && !isChallengeActive && (
-                            <div className="mb-6 flex items-center gap-4 before:h-px before:flex-1 before:bg-white/15 after:h-px after:flex-1 after:bg-white/15">
-                              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">
-                                or
-                              </span>
+                <button
+                  type="button"
+                  data-autofocus
+                  aria-label="Close sign-in"
+                  className="absolute right-3 top-3 z-10 flex size-9 items-center justify-center rounded bg-black/80 text-white hover:bg-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                  onClick={handleClose}
+                >
+                  <XIcon size={18} aria-hidden="true" />
+                </button>
+                <div
+                  className={`relative flex w-full overflow-hidden border border-white/20 bg-[#1e1f22] text-white ${loggedInUsername !== null ? "" : "lg:min-h-[560px]"}`}
+                >
+                  {loggedInUsername !== null ? (
+                    <LoginSuccess username={loggedInUsername} />
+                  ) : inOnboarding ? (
+                    renderOnboarding()
+                  ) : (
+                    <>
+                      {/* ── Form pane ── */}
+                      <div className="relative flex w-full flex-col lg:w-1/2">
+                        <div className="flex flex-1 flex-col justify-center px-6 py-10 sm:px-10 sm:py-12">
+                          <div className="w-full">
+                            <div className="mb-8 text-left">
+                              <img
+                                src="/resources/logo/artcraft-icon.png"
+                                alt="ArtCraft"
+                                className="pointer-events-none mb-8 h-8 w-auto select-none"
+                                draggable={false}
+                              />
+                              <h1 className="mb-3 text-balance font-display text-3xl leading-[1.05] tracking-tight sm:text-4xl">
+                                {isSignUp ? (
+                                  "Create your account"
+                                ) : (
+                                  <>
+                                    Welcome{" "}
+                                    <span className="font-serif-italic">
+                                      back.
+                                    </span>
+                                  </>
+                                )}
+                              </h1>
+                              <p className="text-sm leading-relaxed text-white/60">
+                                {isSignUp
+                                  ? "Create an account to use ArtCraft’s online services."
+                                  : "Sign in to use ArtCraft’s online services."}
+                              </p>
                             </div>
-                          )}
-                          {!isChallengeActive && <ArtCraftSignUp
-                            onSubmit={handleAuthSubmit}
-                            isSignUp={isSignUp}
-                            onToggleMode={() => setIsSignUp((prev) => !prev)}
-                            errorMessage={errorMessage}
-                            isLoading={isLoading}
-                          />}
+
+                            {isOpen && !isSignUp && (
+                              <DesktopLoginBridge
+                                onActiveChange={setIsChallengeActive}
+                                onStart={() => {
+                                  authGeneration.current += 1;
+                                }}
+                                onSuccess={handleLoginSuccess}
+                              />
+                            )}
+                            {!isSignUp && !isChallengeActive && (
+                              <div className="mb-6 flex items-center gap-4 before:h-px before:flex-1 before:bg-white/15 after:h-px after:flex-1 after:bg-white/15">
+                                <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">
+                                  or
+                                </span>
+                              </div>
+                            )}
+                            {!isChallengeActive && (
+                              <ArtCraftSignUp
+                                onSubmit={handleAuthSubmit}
+                                isSignUp={isSignUp}
+                                onToggleMode={() =>
+                                  setIsSignUp((prev) => !prev)
+                                }
+                                errorMessage={errorMessage}
+                                isLoading={isLoading}
+                              />
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="px-6 pb-6 text-center font-mono text-[10px] uppercase tracking-[0.12em] text-white/25 sm:px-10">
+                          &copy; {new Date().getFullYear()} ArtCraft. All rights
+                          reserved.
                         </div>
                       </div>
 
-                      <div className="px-6 pb-6 text-center font-mono text-[10px] uppercase tracking-[0.12em] text-white/25 sm:px-10">
-                        &copy; {new Date().getFullYear()} ArtCraft. All rights
-                        reserved.
+                      {/* ── Showcase pane (desktop only) ── */}
+                      <div className="relative hidden border-l border-white/15 lg:block lg:w-1/2">
+                        <LoginShowcase videoUrl={videoUrl} />
                       </div>
-                    </div>
-
-                    {/* ── Showcase pane (desktop only) ── */}
-                    <div className="relative hidden border-l border-white/15 lg:block lg:w-1/2">
-                      <LoginShowcase videoUrl={videoUrl} />
-                    </div>
-                  </>
-                )}
-              </div>
-              {FRAME_CORNERS.map((corner) => (
-                <span
-                  key={corner}
-                  aria-hidden="true"
-                  className={`frame-corner-mark ${corner}`}
-                />
-              ))}
-            </div>
-          </TransitionChild>
+                    </>
+                  )}
+                </div>
+                {FRAME_CORNERS.map((corner) => (
+                  <span
+                    key={corner}
+                    aria-hidden="true"
+                    className={`frame-corner-mark ${corner}`}
+                  />
+                ))}
+              </DialogPanel>
+            </TransitionChild>
+          </div>
         </div>
-      </div>
+      </Dialog>
     </Transition>
   );
 }

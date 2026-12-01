@@ -110,6 +110,7 @@ export const SettingsModal = ({
         return (
           <AccountSettingsPane
             globalAccountLogoutCallback={globalAccountLogoutCallback}
+            onLoginClick={onClose}
           />
         );
       case "about":
