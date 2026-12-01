@@ -1,0 +1,62 @@
+name: One-off Windows guest QA
+on:
+  push:
+    branches: [scratch/windows-guest-qa]
+    paths: [.github/workflows/guest-win-qa.yml, .github/guest-smoke.mjs]
+permissions:
+  contents: read
+jobs:
+  guest:
+    if: github.repository == 'stevenke1981/artcraft'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      ARTCRAFT_RELEASE_TAG: artcraft-v0.42.1
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download and extract the new x64 MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qa = Join-Path $env:RUNNER_TEMP 'guest-qa'
+          New-Item -ItemType Directory -Path $qa | Out-Null
+          gh release download $env:ARTCRAFT_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $qa --pattern '*x64*.msi'
+          if ($LASTEXITCODE -ne 0) { throw "Draft release download failed" }
+          $installers = @(Get-ChildItem $qa -Filter '*.msi')
+          if ($installers.Count -ne 1) { throw "Expected one x64 MSI, got $($installers.Count)" }
+          $payload = Join-Path $qa 'payload'
+          $msiLog = Join-Path $qa 'msi.log'
+          $msi = Start-Process msiexec -ArgumentList "/a `"$($installers[0].FullName)`" /qn TARGETDIR=`"$payload`" /L*v `"$msiLog`"" -Wait -PassThru
+          if ($msi.ExitCode -ne 0) {
+            Get-Content $msiLog -Tail 50
+            throw "MSI administrative extraction failed ($($msi.ExitCode))"
+          }
+          $binaries = @(Get-ChildItem $payload -Filter 'artcraft.exe' -Recurse)
+          if ($binaries.Count -ne 1) { throw "Expected one artcraft.exe, got $($binaries.Count)" }
+          Get-FileHash $binaries[0].FullName -Algorithm SHA256 | Format-List
+          "ARTCRAFT_EXE=$($binaries[0].FullName)" | Add-Content $env:GITHUB_ENV
+      - name: Launch the production app and exercise guest settings
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qa = Join-Path $env:RUNNER_TEMP 'guest-qa'
+          $nativeData = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Artcraft'
+          if (Test-Path $nativeData) { throw "Expected a clean native ArtCraft user directory" }
+          $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $qa 'webview-profile'
+          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $port = $listener.LocalEndpoint.Port
+          $listener.Stop()
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
+          Remove-Item Env:GH_TOKEN
+          $app = Start-Process -FilePath $env:ARTCRAFT_EXE -PassThru
+          try {
+            node .github/guest-smoke.mjs $port $env:ARTCRAFT_RELEASE_TAG
+            if ($LASTEXITCODE -ne 0) { throw "Production guest smoke test failed" }
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+          }
