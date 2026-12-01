@@ -12,17 +12,21 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Attach the verified patch and source diff to the draft
-        working-directory: release-assets
+      - name: Fetch a verified copy of the draft for Windows QA
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh release download artcraft-v0.42.2 --repo "$GITHUB_REPOSITORY" -D installers -p '*.msi' -p '*.exe' -p '*.zip'
+          cd installers
           echo '118ff0f8a93f4ef3c4e68990d87bf1fe5eb109a9b04064f0c41c9222b7a6727b  ArtCraft-0.42.1-to-0.42.2-windows-x64-patch.zip' | sha256sum -c
-          echo 'b14f40391eabbacff52923e5fddc7bceac76fcca4c2d8fdba2671f3c0d54b325  ArtCraft-0.42.1-to-0.42.2-source.patch' | sha256sum -c
-          gh release upload artcraft-v0.42.2 --repo "$GITHUB_REPOSITORY" *.zip *.patch
+          echo '7c11e0d1b22efd42ccb495495700177a79599fb9954414be720d0f6ad228e0d8  ArtCraft_0.42.2_x64-setup.exe' | sha256sum -c
+          echo '0136d4ba26d310f01e9ab4d4368085608902ae3222b4b666bc3636c98b0903da  ArtCraft_0.42.2_x64_en-US.msi' | sha256sum -c
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-for-windows-qa
+          path: installers
+          compression-level: 0
+          retention-days: 1
   guest:
     needs: attach
     if: github.repository == 'stevenke1981/artcraft'
@@ -35,14 +39,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Download and extract the new x64 MSI
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages-for-windows-qa
+          path: ${{ runner.temp }}/guest-qa
+      - name: Extract the new x64 MSI
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $qa = Join-Path $env:RUNNER_TEMP 'guest-qa'
-          New-Item -ItemType Directory -Path $qa | Out-Null
-          gh release download $env:ARTCRAFT_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $qa --pattern '*x64*.msi'
-          if ($LASTEXITCODE -ne 0) { throw "Draft release download failed" }
           $installers = @(Get-ChildItem $qa -Filter '*.msi')
           if ($installers.Count -ne 1) { throw "Expected one x64 MSI, got $($installers.Count)" }
           $payload = Join-Path $qa 'payload'

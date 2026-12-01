@@ -6,8 +6,7 @@ New-Item -ItemType Directory -Path $old, $patch | Out-Null
 
 gh release download artcraft-v0.42.1 --repo $env:GITHUB_REPOSITORY --dir $old --pattern '*x64*.msi' --pattern '*x64-setup.exe'
 if ($LASTEXITCODE) { throw 'Could not download base installers' }
-gh release download $env:ARTCRAFT_RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $qa --pattern '*.zip' --pattern '*x64-setup.exe'
-if ($LASTEXITCODE) { throw 'Could not download patch and new NSIS reference' }
+Remove-Item Env:GH_TOKEN
 $zip = @(Get-ChildItem $qa -Filter '*.zip')
 if ($zip.Count -ne 1) { throw 'Expected exactly one patch ZIP' }
 Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $patch
