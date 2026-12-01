@@ -38,6 +38,8 @@ use crate::core::commands::platform_info_command::platform_info_command;
 use crate::core::commands::providers::deprecated::get_provider_order_command::get_provider_order_command;
 use crate::core::commands::providers::deprecated::set_provider_order_command::set_provider_order_command;
 use crate::core::commands::providers::provider_clear_command::provider_clear_command;
+use crate::core::commands::generate::generate_openai_media_command::generate_openai_media_command;
+use crate::core::commands::providers::has_openai_api_key_command::has_openai_api_key_command;
 use crate::core::commands::providers::provider_list_command::provider_list_command;
 use crate::core::commands::providers::provider_set_api_key_command::provider_set_api_key_command;
 use crate::core::commands::task_queue::get_task_queue_command::get_task_queue_command;
@@ -49,6 +51,7 @@ use crate::core::state::app_env_configs::app_env_configs::AppEnvConfigs;
 use crate::core::state::app_preferences::app_preferences_manager::load_app_preferences_or_default;
 use crate::core::state::artcraft_platform_info::ArtcraftPlatformInfo;
 use crate::core::state::data_dir::app_data_root::AppDataRoot;
+use crate::core::state::data_dir::trait_data_subdir::DataSubdir;
 use crate::core::state::provider_priority::ProviderPriorityStore;
 use crate::core::threads::discord_presence_thread::discord_presence_thread;
 use crate::core::threads::main_window_thread::main_window_thread::main_window_thread;
@@ -173,6 +176,7 @@ pub fn run() {
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_upload::init())
     .setup(move |app| {
+      app.asset_protocol_scope().forbid_directory(app_data_root_2.credentials_dir().path(), true)?;
       updates::show_previous_outcome(app.handle());
       // TODO(bt): This is broken on windows
       // log_environment_details();
@@ -268,6 +272,8 @@ pub fn run() {
     get_task_queue_command,
     provider_clear_command,
     provider_list_command,
+    has_openai_api_key_command,
+    generate_openai_media_command,
     provider_set_api_key_command,
     grok_clear_credentials_command,
     grok_get_credential_info_command,

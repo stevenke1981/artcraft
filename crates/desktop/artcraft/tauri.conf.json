@@ -51,6 +51,7 @@
         ],
         "font-src": "*",
         "img-src": [
+          "asset:",
           "",
           "'self'",
           "'unsafe-inline'",
@@ -59,6 +60,20 @@
           "data:",
           "https://*.fakeyou.com",
           "https://*.storyteller.ai",
+          "ipc://localhost",
+          "tauri://localhost"
+        ],
+        "media-src": [
+          "'self'",
+          "asset:",
+          "http://asset.localhost",
+          "https://asset.localhost",
+          "blob:",
+          "data:",
+          "https://*.fakeyou.com",
+          "https://*.storyteller.ai",
+          "https://www.google-analytics.com",
+          "https://www.googletagmanager.com",
           "ipc://localhost",
           "tauri://localhost"
         ],

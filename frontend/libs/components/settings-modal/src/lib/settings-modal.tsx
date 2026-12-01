@@ -1,10 +1,11 @@
 import { Modal } from "@storyteller/ui-modal";
 import { useEffect, useState } from "react";
-import { CreditCardIcon, DownloadIcon, FlaskConicalIcon, InfoIcon, KeyboardIcon, PaletteIcon, SettingsIcon, UserIcon, Volume2Icon } from "lucide-react";
+import { CreditCardIcon, DownloadIcon, FlaskConicalIcon, InfoIcon, KeyboardIcon, KeyRoundIcon, PaletteIcon, SettingsIcon, UserIcon, Volume2Icon } from "lucide-react";
 import { DynamicIcon } from "@storyteller/icons";
 import { twMerge } from "tailwind-merge";
 import { KeybindsSettings } from "@storyteller/keybinds";
 import { MiscSettingsPane } from "./panes/MiscSettingsPane";
+import { OpenAISettingsPane } from "./panes/OpenAISettingsPane";
 import { DownloadsSettingsPane } from "./panes/DownloadsSettingsPane";
 import { AudioSettingsPane } from "./panes/AudioSettingsPane";
 import { AccountSettingsPane } from "./panes/AccountSettings/AccountSettingsPane";
@@ -32,6 +33,7 @@ type SettingsSection =
   | "appearance"
   | "keybinds"
   | "accounts"
+  | "openai"
   | "alerts"
   | "about"
   | "provider_priority"
@@ -71,6 +73,7 @@ export const SettingsModal = ({
     { id: "downloads" as const, label: "Downloads", icon: DownloadIcon },
 
     { id: "accounts" as const, label: "Accounts", icon: UserIcon },
+    { id: "openai" as const, label: "OpenAI API", icon: KeyRoundIcon },
     { id: "billing" as const, label: "Plan & Credits", icon: CreditCardIcon },
 
     /* {
@@ -101,6 +104,8 @@ export const SettingsModal = ({
         return <MiscSettingsPane />;
       case "downloads":
         return <DownloadsSettingsPane />;
+      case "openai":
+        return <OpenAISettingsPane />;
       case "accounts":
         return (
           <AccountSettingsPane
@@ -134,6 +139,7 @@ export const SettingsModal = ({
         isOpen={isOpen}
         onClose={onClose}
         className="max-w-4xl"
+        accessibleTitle="Settings"
         childPadding={false}
       >
         <div className="h-[600px]">
@@ -149,6 +155,7 @@ export const SettingsModal = ({
                 {sections.map((section) => (
                   <button
                     key={section.id}
+                    aria-current={section.id === selectedSection ? "page" : undefined}
                     className={twMerge(
                       "h-9 w-full px-2 text-left transition-colors duration-100",
                       section.id === selectedSection
