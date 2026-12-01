@@ -16,12 +16,18 @@ async function poll(read, description, timeout = 15_000) {
   throw new Error(`Timed out waiting for ${description}`);
 }
 
+let previousTargets;
 const target = await poll(async () => {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
       signal: AbortSignal.timeout(1500),
     });
     const targets = await response.json();
+    const description = JSON.stringify(targets.map(({ type, url }) => [type, url.split(/[?#]/, 1)[0]]));
+    if (description !== previousTargets) {
+      previousTargets = description;
+      console.log(`Local CDP targets: ${description}`);
+    }
     return targets.find(({ type, url }) =>
       type === "page" && /^(https?:\/\/tauri\.localhost|tauri:\/\/localhost)\//.test(url)
     );
@@ -29,7 +35,7 @@ const target = await poll(async () => {
     return null;
   }
 }, "the packaged Tauri main WebView", 60_000);
-console.log(`Packaged WebView URL: ${target.url}`);
+console.log(`Packaged WebView URL: ${target.url.split(/[?#]/, 1)[0]}`);
 
 const socket = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => {
