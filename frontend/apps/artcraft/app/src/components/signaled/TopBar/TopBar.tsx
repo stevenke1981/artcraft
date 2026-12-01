@@ -179,7 +179,7 @@ const CreditsCoinWithStatus = ({
   );
 };
 
-export const TopBar = ({ pageName }: Props) => {
+export const TopBar = ({ pageName, loginSignUpPressed }: Props) => {
   useSignals();
 
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
@@ -651,9 +651,15 @@ export const TopBar = ({ pageName }: Props) => {
               </Tooltip>
             </div>
 
-            <div className="no-drag">
-              {/* TODO(bt,2025-09-12): This was the old auth buttons that didn't work. We need to remove this and clean up the DOM. */}
-            </div>
+            {authStatus !== AUTH_STATUS.LOGGED_IN && (
+              <Button
+                variant="secondary"
+                className="no-drag h-8 whitespace-nowrap px-3"
+                onClick={loginSignUpPressed}
+              >
+                Sign in
+              </Button>
+            )}
 
             {/* Only Windows hides the native title bar (`decorations(false)` in setup_main_window.rs);
                 macOS overlays its traffic lights and Linux keeps the window manager's own buttons. */}

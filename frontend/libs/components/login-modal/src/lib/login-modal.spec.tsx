@@ -7,7 +7,6 @@ const { native, forbiddenFetch } = vi.hoisted(() => ({ native: vi.fn(), forbidde
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native }));
 vi.mock("@storyteller/api", () => { throw new Error("Authentication UI must not import API clients"); });
 vi.mock("@storyteller/tauri-utils", () => ({ FetchProxy: forbiddenFetch }));
-vi.mock("@headlessui/react", () => ({ Transition: ({ show, children }: any) => show ? children : null, TransitionChild: ({ children }: any) => children }));
 vi.mock("@storyteller/icons", () => ({ DynamicIcon: () => null, DiscordIcon: () => null }));
 vi.mock("@storyteller/ui-button", () => ({ Button: ({ children, variant, icon, iconFlip, ...props }: any) => <button {...props}>{children}</button> }));
 vi.mock("@storyteller/ui-input", () => ({ Input: ({ inputClassName, ...props }: any) => <input {...props} /> }));
@@ -20,7 +19,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", forbiddenFetch);
   forbiddenFetch.mockClear();
   localStorage.clear();
-  useLoginModalStore.setState({ isOpen: true, recheckTrigger: 0 });
+  useLoginModalStore.setState({ isOpen: true, sessionRevision: 0 });
   native.mockReset().mockImplementation(async (command: string) => {
     if (command === "storyteller_get_login_session_command") return null;
     if (command === "storyteller_create_login_challenge_command") return {
@@ -42,6 +41,38 @@ afterEach(() => {
 });
 
 describe("native login modal integration", () => {
+  it.each([null, { status: 503, message: "Offline", retryable: true }])("launches without blocking local use when there is no active session (%j)", async (session) => {
+    useLoginModalStore.setState({ isOpen: false });
+    if (session) native.mockRejectedValueOnce(session);
+    else native.mockResolvedValueOnce(null);
+    const success = vi.fn();
+    await act(async () => {
+      render(<><button onClick={useLoginModalStore.getState().openModal}>Sign in</button><LoginModal isSignUp={false} onArtCraftAuthSuccess={success} /></>);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(success).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByRole("dialog", { name: "ArtCraft account" })).toBeTruthy();
+    expect(screen.getByPlaceholderText("you@example.com or username")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close sign-in" }));
+    expect(useLoginModalStore.getState().isOpen).toBe(false);
+  });
+
+  it("does not restore an earlier session after logout", async () => {
+    useLoginModalStore.setState({ isOpen: false });
+    let finishCheck: (value: unknown) => void = () => {};
+    native.mockImplementationOnce(() => new Promise((resolve) => { finishCheck = resolve; }));
+    const success = vi.fn();
+    render(<LoginModal onArtCraftAuthSuccess={success} />);
+    await act(async () => {
+      useLoginModalStore.getState().invalidateSessionCheck();
+      finishCheck(USER);
+    });
+    expect(success).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("shows website and QR login only on the login screen", async () => {
     await act(async () => { render(<LoginModal />); });
     expect(screen.getByText("Create your account")).toBeTruthy();

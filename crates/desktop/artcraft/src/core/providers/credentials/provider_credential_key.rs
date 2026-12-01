@@ -8,6 +8,8 @@ pub enum ProviderCredentialKey {
   // ========== API KEYS==========
 
   FalApiKey,
+  #[serde(rename = "openai_api_key")]
+  OpenAiApiKey,
   ReplicateApiKey,
 
   // ========== WEB LOGINS ==========
@@ -23,7 +25,7 @@ impl ProviderCredentialKey {
   pub fn get_type(&self) -> ProviderCredentialType {
     match self {
       // Api keys
-      Self::FalApiKey => ProviderCredentialType::ApiKey,
+      Self::OpenAiApiKey | Self::FalApiKey => ProviderCredentialType::ApiKey,
       Self::ReplicateApiKey => ProviderCredentialType::ApiKey,
       // Web logins
       Self::GrokWebLogin => ProviderCredentialType::WebLogin,
@@ -36,6 +38,7 @@ impl ProviderCredentialKey {
   pub fn get_filename(&self) -> &'static str {
     match self {
       // Api keys
+      Self::OpenAiApiKey => "openai.api_key.txt",
       ProviderCredentialKey::FalApiKey => "fal.api_key.txt",
       ProviderCredentialKey::ReplicateApiKey => "replicate.api_key.txt",
       // Web logins
