@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 10
     env:
-      ARTCRAFT_RELEASE_TAG: artcraft-v0.42.1
+      ARTCRAFT_RELEASE_TAG: artcraft-v0.42.2
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +39,9 @@ jobs:
           if ($binaries.Count -ne 1) { throw "Expected one artcraft.exe, got $($binaries.Count)" }
           Get-FileHash $binaries[0].FullName -Algorithm SHA256 | Format-List
           "ARTCRAFT_EXE=$($binaries[0].FullName)" | Add-Content $env:GITHUB_ENV
+      - name: Verify both patch variants with Windows PowerShell
+        shell: pwsh
+        run: ./.github/test-patch.ps1
       - name: Launch the production app and exercise guest settings
         shell: pwsh
         run: |
