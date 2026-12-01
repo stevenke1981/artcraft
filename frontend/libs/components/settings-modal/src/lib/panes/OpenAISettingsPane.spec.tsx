@@ -1,4 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OpenAISettingsPane } from "./OpenAISettingsPane";
@@ -12,7 +19,10 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 beforeEach(() => {
-  useOpenAISettingsStore.setState(useOpenAISettingsStore.getInitialState(), true);
+  useOpenAISettingsStore.setState(
+    useOpenAISettingsStore.getInitialState(),
+    true,
+  );
 });
 
 afterEach(() => {
@@ -22,7 +32,9 @@ afterEach(() => {
 
 it("saves and replaces a masked key explicitly, then removes it", async () => {
   const user = userEvent.setup();
-  ipc.invoke.mockResolvedValueOnce(false).mockResolvedValue({ status: "success" });
+  ipc.invoke
+    .mockResolvedValueOnce(false)
+    .mockResolvedValue({ status: "success" });
   render(<OpenAISettingsPane />);
 
   await screen.findByText("No API key saved.");
@@ -62,7 +74,9 @@ it("keeps generation busy and delivers its preview after leaving Settings", asyn
   const { unmount } = render(<OpenAISettingsPane />);
 
   await screen.findByText("A key is configured.");
-  expect(screen.getByLabelText<HTMLInputElement>("OpenAI API key").value).toBe("");
+  expect(screen.getByLabelText<HTMLInputElement>("OpenAI API key").value).toBe(
+    "",
+  );
   await user.type(screen.getByLabelText("Image description"), "A paper boat");
   await user.click(screen.getByRole("button", { name: "Create image" }));
   expect(ipc.invoke).toHaveBeenLastCalledWith("generate_openai_media_command", {
@@ -71,14 +85,18 @@ it("keeps generation busy and delivers its preview after leaving Settings", asyn
   unmount();
   render(<OpenAISettingsPane />);
   await user.type(screen.getByLabelText("Text to speak"), "Hello");
-  const createSpeech = screen.getByRole<HTMLButtonElement>("button", { name: "Create speech" });
+  const createSpeech = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Create speech",
+  });
   expect(createSpeech.disabled).toBe(true);
   expect(screen.getByRole("status").textContent).toContain("Creating an image");
   expect(ipc.invoke).toHaveBeenCalledTimes(2);
 
   await act(async () => finishImage("/downloads/paper-boat.png"));
   const preview = await screen.findByRole("img", { name: "Generated image" });
-  expect(preview.getAttribute("src")).toBe("http://asset.localhost/downloads/paper-boat.png");
+  expect(preview.getAttribute("src")).toBe(
+    "http://asset.localhost/downloads/paper-boat.png",
+  );
   expect(screen.getByText("Saved to /downloads/paper-boat.png")).toBeTruthy();
   expect(createSpeech.disabled).toBe(false);
 });
@@ -93,7 +111,9 @@ it("validates speech input and supports retrying with the selected voice", async
   await screen.findByText("A key is configured.");
 
   const input = screen.getByLabelText("Text to speak");
-  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Create speech" });
+  const button = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Create speech",
+  });
   fireEvent.change(input, { target: { value: "𠮷".repeat(4097) } });
   expect(button.disabled).toBe(true);
   expect(input.getAttribute("aria-invalid")).toBe("true");
@@ -101,15 +121,19 @@ it("validates speech input and supports retrying with the selected voice", async
   fireEvent.change(input, { target: { value: " Hello, world! " } });
   await user.selectOptions(screen.getByLabelText("Voice"), "marin");
   await user.click(button);
-  expect((await screen.findByRole("alert")).textContent).toContain("rate or quota limit");
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "rate or quota limit",
+  );
   expect(ipc.invoke).toHaveBeenLastCalledWith("generate_openai_media_command", {
     request: { kind: "speech", text: "Hello, world!", voice: "marin" },
   });
 
   await user.click(button);
   await screen.findByText("Saved to /downloads/speech.mp3");
-  const audio = screen.getByLabelText<HTMLAudioElement>("Generated speech");
+  const audio = screen.getByLabelText<HTMLAudioElement>("AI-generated speech");
   expect(audio.controls).toBe(true);
-  expect(audio.getAttribute("src")).toBe("http://asset.localhost/downloads/speech.mp3");
+  expect(audio.getAttribute("src")).toBe(
+    "http://asset.localhost/downloads/speech.mp3",
+  );
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });

@@ -45,32 +45,54 @@ async function run(
 }
 
 export function checkOpenAIKey() {
-  return run("check", async () => {
-    useOpenAISettingsStore.setState({ hasKey: await HasOpenAIApiKey() });
-  }, () => "Could not check the saved API key.");
+  return run(
+    "check",
+    async () => {
+      useOpenAISettingsStore.setState({ hasKey: await HasOpenAIApiKey() });
+    },
+    () => "Could not check the saved API key.",
+  );
 }
 
 export function saveOpenAIKey(apiKey: string) {
-  return run("save", async () => {
-    await SaveOpenAIApiKey(apiKey);
-    useOpenAISettingsStore.setState({ hasKey: true, message: "API key saved." });
-  }, () => "Could not save the API key.");
+  return run(
+    "save",
+    async () => {
+      await SaveOpenAIApiKey(apiKey);
+      useOpenAISettingsStore.setState({
+        hasKey: true,
+        message: "API key saved.",
+      });
+    },
+    () => "Could not save the API key.",
+  );
 }
 
 export function removeOpenAIKey() {
-  return run("remove", async () => {
-    await ClearOpenAIApiKey();
-    useOpenAISettingsStore.setState({ hasKey: false, message: "API key removed." });
-  }, () => "Could not remove the API key.");
+  return run(
+    "remove",
+    async () => {
+      await ClearOpenAIApiKey();
+      useOpenAISettingsStore.setState({
+        hasKey: false,
+        message: "API key removed.",
+      });
+    },
+    () => "Could not remove the API key.",
+  );
 }
 
 export function createOpenAIMedia(request: OpenAIMediaRequest) {
   if (useOpenAISettingsStore.getState().hasKey !== true) return;
-  return run(request.kind, async () => {
-    const path = await GenerateOpenAIMedia(request);
-    useOpenAISettingsStore.setState(({ paths }) => ({
-      paths: { ...paths, [request.kind]: path },
-      message: request.kind === "image" ? "Image saved." : "Speech saved.",
-    }));
-  }, (error) => typeof error === "string" ? error : "Could not create media.");
+  return run(
+    request.kind,
+    async () => {
+      const path = await GenerateOpenAIMedia(request);
+      useOpenAISettingsStore.setState(({ paths }) => ({
+        paths: { ...paths, [request.kind]: path },
+        message: request.kind === "image" ? "Image saved." : "Speech saved.",
+      }));
+    },
+    (error) => (typeof error === "string" ? error : "Could not create media."),
+  );
 }
