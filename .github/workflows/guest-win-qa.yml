@@ -2,7 +2,7 @@ name: One-off Windows guest QA
 on:
   push:
     branches: [scratch/windows-guest-qa-debug]
-    paths: [.github/workflows/guest-win-qa.yml, .github/guest-smoke.mjs]
+    paths: [.github/workflows/guest-win-qa.yml, .github/guest-smoke.mjs, .github/guest-uia.ps1]
 permissions:
   contents: read
 jobs:
@@ -15,9 +15,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Download and extract the new x64 MSI
         shell: pwsh
         run: |
@@ -47,11 +44,6 @@ jobs:
           $nativeData = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Artcraft'
           if (Test-Path $nativeData) { throw "Expected a clean native ArtCraft user directory" }
           $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $qa 'webview-profile'
-          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-          $listener.Start()
-          $port = $listener.LocalEndpoint.Port
-          $listener.Stop()
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-debugging-address=127.0.0.1"
           Remove-Item Env:GH_TOKEN
           $runtime = @(Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Filter 'msedgewebview2.exe' -Recurse -ErrorAction SilentlyContinue)
           if ($runtime.Count -eq 0) {
@@ -66,9 +58,9 @@ jobs:
           $stderr = Join-Path $qa 'app.stderr'
           $started = Get-Date
           $app = Start-Process -FilePath $env:ARTCRAFT_EXE -WorkingDirectory (Split-Path $env:ARTCRAFT_EXE) -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
-          "ArtCraft started as PID $($app.Id), CDP port $port"
+          "ArtCraft started as PID $($app.Id)"
           try {
-            node .github/guest-smoke.mjs $port $env:ARTCRAFT_RELEASE_TAG
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github/guest-uia.ps1 -AppId $app.Id -ReleaseTag $env:ARTCRAFT_RELEASE_TAG
             if ($LASTEXITCODE -ne 0) { throw "Production guest smoke test failed" }
           } finally {
             $app.Refresh()
