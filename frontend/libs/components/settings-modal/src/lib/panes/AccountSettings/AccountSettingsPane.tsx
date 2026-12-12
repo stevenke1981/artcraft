@@ -4,15 +4,18 @@ import { GrokGetCredentialInfo, MidjourneyGetCredentialInfo } from "@storyteller
 
 interface AccountSettingsPaneProps {
   globalAccountLogoutCallback: () => void;
+  onLoginClick: () => void;
 }
 
 export const AccountSettingsPane = ({
   globalAccountLogoutCallback,
+  onLoginClick,
 }: AccountSettingsPaneProps) => {
   return (
     <div className="flex flex-col gap-5 pt-3 text-base-fg">
       <ArtcraftAccountBlock
         globalAccountLogoutCallback={globalAccountLogoutCallback}
+        onLoginClick={onLoginClick}
       />
       <hr className="border-ui-panel-border" />
       <ProviderAccountBlock

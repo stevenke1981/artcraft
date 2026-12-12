@@ -62,7 +62,7 @@ pub async fn download_url_with_filename(url: &Url, directory: &Path, filename: &
   Ok(path)
 }
 
-fn persist_download(mut file: NamedTempFile, directory: &Path, filename: &str) -> Result<PathBuf, ArtcraftError> {
+pub(crate) fn persist_download(mut file: NamedTempFile, directory: &Path, filename: &str) -> Result<PathBuf, ArtcraftError> {
   let stem = Path::new(filename).file_stem().and_then(|stem| stem.to_str()).unwrap_or("artcraft");
   let extension = Path::new(filename).extension().and_then(|ext| ext.to_str()).unwrap_or("bin");
   for suffix in 0..10_000 {

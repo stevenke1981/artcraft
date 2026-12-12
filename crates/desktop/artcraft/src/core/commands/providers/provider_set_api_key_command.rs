@@ -27,6 +27,9 @@ pub async fn provider_set_api_key_command(
   info!("provider_set_api_key_command called for provider: {:?}", request.provider_credential);
 
   let api_key_data = ApiKeyData::from_str(&request.api_key);
+  if request.provider_credential == ProviderCredentialKey::OpenAiApiKey && api_key_data.as_str().is_empty() {
+    return Err("Enter an OpenAI API key.".into());
+  }
   let payload = ProviderCredentialPayload::ApiKey(api_key_data);
 
   credential_cache.save_credentials(request.provider_credential, payload)

@@ -1,6 +1,8 @@
 use std::error::Error;
 use std::fmt::Display;
 use std::path::Path;
+use std::io::Write;
+use tempfile::NamedTempFile;
 
 #[derive(Clone)]
 pub struct ApiKeyData(String);
@@ -21,8 +23,12 @@ impl ApiKeyData {
   }
 
   pub fn save_to_file<P: AsRef<Path>>(&self, file_path: P) -> Result<(), ApiKeyDataError> {
-    std::fs::write(file_path, self.0.trim())
-      .map_err(ApiKeyDataError::IoError)?;
+    let path = file_path.as_ref();
+    let directory = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    // NamedTempFile creates a private file and replaces the old key atomically.
+    let mut file = NamedTempFile::new_in(directory).map_err(ApiKeyDataError::IoError)?;
+    file.write_all(self.0.trim().as_bytes()).map_err(ApiKeyDataError::IoError)?;
+    file.persist(path).map_err(|err| ApiKeyDataError::IoError(err.error))?;
     Ok(())
   }
 }

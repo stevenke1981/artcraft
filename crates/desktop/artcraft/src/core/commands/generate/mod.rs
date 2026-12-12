@@ -7,3 +7,5 @@ pub mod omni;
 pub mod generate_mesh_command;
 pub mod generate_splat_command;
 pub mod generate_audio_command;
+pub mod generate_openai_media_command;
+mod openai_media;
